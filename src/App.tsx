@@ -24,6 +24,10 @@ const Canvas: React.FC = () => {
   const [is3DMode, setIs3DMode] = useState(false)
   const pathColor = useRef(getRandomColor())
 
+  // null means "random from palette on every new shape"; a hex string pins
+  // every new shape to that color until the user picks another (or random).
+  const [selectedColor, setSelectedColor] = useState<string | null>(null)
+
   const [gridEnabled, setGridEnabled] = useState(true)
   const [snapEnabled, setSnapEnabled] = useState(true)
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
@@ -283,7 +287,7 @@ const Canvas: React.FC = () => {
   // Mouse event handlers
   const handleCanvasMouseDown = useCallback(
     (event: React.MouseEvent<HTMLCanvasElement>) => {
-      if (!isDrawing) pathColor.current = getRandomColor()
+      if (!isDrawing) pathColor.current = selectedColor ?? getRandomColor()
       const { offsetX, offsetY } = event.nativeEvent
       const { x, y } = snapPoint(offsetX, offsetY)
 
@@ -311,7 +315,7 @@ const Canvas: React.FC = () => {
         startDrawing(x, y)
       }
     },
-    [shapeType, isDrawing, snapPoint, selectedShape]
+    [shapeType, isDrawing, snapPoint, selectedShape, selectedColor]
   )
 
   const handleCanvasMouseMove = useCallback(
@@ -522,6 +526,8 @@ const Canvas: React.FC = () => {
           setPathThickness={setPathThickness}
           deleteSelected={deleteSelected}
           hasSelection={!!selectedShape}
+          selectedColor={selectedColor}
+          setSelectedColor={setSelectedColor}
         />
         <div
           id='CanvasContainer'
