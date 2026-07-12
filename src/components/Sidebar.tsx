@@ -3,6 +3,7 @@ import { isEmpty } from 'lodash'
 import { defaultPathThickness, shapeList } from '../utils/constants'
 import { SidebarProps } from '../interfaces'
 import Button from './ui/Button'
+import { shapeIconRegistry, ClearAllIcon, ImportIcon, ExportIcon, ViewIn3DIcon, ViewIn2DIcon } from './ui/Icons'
 
 export default function Sidebar({
   clearShapes,
@@ -24,48 +25,61 @@ export default function Sidebar({
 
     setPathThickness(thickness)
   }
-  const iconList = ['rectangle', 'circle', 'horizontal_rule', 'route']
 
   return (
     <div className='lg:w-1/4 mb-4 lg:mb-0'>
       {!is3DMode && (
-        <div className='bg-white rounded-lg shadow-lg p-6 mb-2'>
-          <div className='text-xl font-bold text-red-500 mb-2'>SHAPES</div>
-          <ul className='space-y-2'>
-            {shapeList.map((type, index) => (
-              <li key={type}>
-                <Button
-                  onClick={() => setShapeType(type)}
-                  isActive={shapeType === type} // pass the active status
-                >
-                  <span className='material-icons mr-2'>{iconList[index]}</span>
-                  {type.charAt(0).toUpperCase() + type.slice(1)}
-                </Button>
+        <div className='bg-white rounded-[10px] shadow-sm border border-[#E2DED4] p-5 mb-4'>
+          <div
+            className='text-[12px] font-bold text-[#8A8578] mb-3 uppercase tracking-[.06em]'
+            style={{ fontFamily: "'Space Grotesk', sans-serif" }}
+          >
+            Shapes
+          </div>
+          <ul className='space-y-1.5'>
+            {shapeList.map(type => {
+              const Icon = shapeIconRegistry[type]
+              return (
+                <li key={type}>
+                  <Button
+                    onClick={() => setShapeType(type)}
+                    isActive={shapeType === type} // pass the active status
+                  >
+                    {Icon && <Icon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />}
+                    {type.charAt(0).toUpperCase() + type.slice(1)}
+                  </Button>
 
-                {['line', 'path'].includes(type) && shapeType === type && (
-                  <div className='w-full my-4 flex items-center justify-between'>
-                    <span className='text-gray-500 text-xs'>Path thickness:</span>
-                    <input
-                      type='number'
-                      value={pathThickness}
-                      onChange={e => setThickness(Number(e.target.value))}
-                      className='p-2 border border-gray-200 rounded-md focus:outline-none focus:shadow-outline w-32'
-                      placeholder='Path thickness'
-                    />
-                  </div>
-                )}
-              </li>
-            ))}
+                  {['line', 'path'].includes(type) && shapeType === type && (
+                    <div className='w-full my-3 flex items-center justify-between'>
+                      <span className='text-[#8A8578] text-xs'>Path thickness:</span>
+                      <input
+                        type='number'
+                        value={pathThickness}
+                        onChange={e => setThickness(Number(e.target.value))}
+                        className='p-2 border border-[#E2DED4] rounded-md bg-white focus:outline-none focus:border-[#2F5D9F] w-32 text-[#2B2A28]'
+                        placeholder='Path thickness'
+                      />
+                    </div>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
-      <div className='bg-white rounded-lg shadow-lg p-6'>
-        <div className='text-xl font-bold text-red-500 mb-2'>ACTIONS</div>
+      <div className='bg-white rounded-[10px] shadow-sm border border-[#E2DED4] p-5'>
+        <div
+          className='text-[12px] font-bold text-[#8A8578] mb-3 uppercase tracking-[.06em]'
+          style={{ fontFamily: "'Space Grotesk', sans-serif" }}
+        >
+          Actions
+        </div>
 
         {!is3DMode && (
           <>
             <Button onClick={clearShapes}>
-              <span className='material-icons mr-2'>delete_forever</span>Clear All
+              <ClearAllIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />
+              Clear All
             </Button>
 
             {!isEmpty(shapes) && (
@@ -73,7 +87,8 @@ export default function Sidebar({
                 onClick={() => exportShapes(shapes)}
                 className='mt-2'
               >
-                <span className='material-icons mr-2'>ios_share</span> Export Shapes
+                <ExportIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />
+                Export Shapes
               </Button>
             )}
 
@@ -86,9 +101,10 @@ export default function Sidebar({
             />
             <label
               htmlFor='files'
-              className='flex items-center w-full space-x-2 text-gray-100 p-3 rounded-md transition-all duration-150 transform hover:scale-105 hover:text-white focus:outline-none focus:shadow-outline bg-gradient-to-r from-purple-400 via-pink-500 to-red-500 mt-2'
+              className='flex items-center w-full space-x-2 text-[#2B2A28] p-3 rounded-md transition-all duration-150 hover:bg-[#DCE7F5] cursor-pointer focus:outline-none mt-2'
             >
-              <span className='material-icons mr-2'>library_add</span> Import Shapes
+              <ImportIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />
+              Import Shapes
             </label>
           </>
         )}
@@ -97,7 +113,11 @@ export default function Sidebar({
           onClick={toggleViewMode}
           className='mt-2'
         >
-          <span className='material-icons mr-2'>{is3DMode ? 'view_in_ar' : '3d_rotation'}</span>
+          {is3DMode ? (
+            <ViewIn2DIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />
+          ) : (
+            <ViewIn3DIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />
+          )}
           {is3DMode ? 'Switch to 2D' : 'View in 3D'}
         </Button>
       </div>

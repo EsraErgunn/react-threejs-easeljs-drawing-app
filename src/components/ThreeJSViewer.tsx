@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
 import { Shape as ShapeInterface } from '../interfaces'
 import { defaultPathThickness } from '../utils/constants'
+import { build3D } from '../shapes/build3D'
 
 interface ThreeJSViewerProps {
   shapes: ShapeInterface[]
@@ -46,58 +47,10 @@ const ThreeJSViewer: React.FC<ThreeJSViewerProps> = ({ shapes }) => {
     }
 
     const create3DShape = (shape: ShapeInterface) => {
-      let geometry: THREE.BufferGeometry
-      let material: THREE.Material
-      let mesh: THREE.Mesh
-
       const thickness = shape?.thickness ?? shape?.instance?._strokeStyle?.width ?? defaultPathThickness
 
-      switch (shape.type) {
-        case 'rectangle': {
-          if (shape.width === undefined || shape.height === undefined) {
-            return // Invalid rectangle, skip
-          }
-
-          const position = convertTo3DCoords(shape.x + shape.width / 2, shape.y + shape.height / 2)
-          geometry = new THREE.BoxGeometry(shape.width, shape.height, 20)
-          material = new THREE.MeshPhongMaterial({ color: shape.fillColor || 0xffffff })
-          mesh = new THREE.Mesh(geometry, material)
-          mesh.position.copy(position)
-          break
-        }
-        case 'circle': {
-          const position = convertTo3DCoords(shape.x, shape.y)
-          geometry = new THREE.CylinderGeometry(shape.radius, shape.radius, 20, 32)
-          material = new THREE.MeshPhongMaterial({ color: shape.fillColor || 0xffffff })
-          mesh = new THREE.Mesh(geometry, material)
-          mesh.rotation.x = Math.PI / 2
-          mesh.position.copy(position)
-          break
-        }
-        case 'line': {
-          const startPosition = convertTo3DCoords(shape.x, shape.y)
-          const endPosition = convertTo3DCoords(shape.endX!, shape.endY!)
-          const lineCurve = new THREE.LineCurve3(startPosition, endPosition)
-          geometry = new THREE.TubeGeometry(lineCurve, 10, thickness, 8, false)
-          material = new THREE.MeshPhongMaterial({ color: shape?.strokeColor ?? 0x000000 })
-          mesh = new THREE.Mesh(geometry, material)
-          break
-        }
-        case 'path': {
-          if (shape.points && shape.points.length > 1) {
-            const pathPoints = shape.points.map(point => convertTo3DCoords(point.x, point.y))
-            const curve = new THREE.CatmullRomCurve3(pathPoints)
-            geometry = new THREE.TubeGeometry(curve, 64, thickness, 8, false)
-            material = new THREE.MeshPhongMaterial({ color: shape.strokeColor || 0x000000 })
-            mesh = new THREE.Mesh(geometry, material)
-          } else {
-            return // Invalid path, skip
-          }
-          break
-        }
-        default:
-          return // Unknown shape type, skip
-      }
+      const mesh = build3D(shape, thickness, convertTo3DCoords)
+      if (!mesh) return
 
       scene.add(mesh)
     }
