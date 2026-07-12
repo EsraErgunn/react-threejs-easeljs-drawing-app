@@ -29,4 +29,6 @@ export interface SidebarProps {
   is3DMode: boolean
   pathThickness: number
   setPathThickness: (thickness: number) => void
+  deleteSelected: () => void
+  hasSelection: boolean
 }

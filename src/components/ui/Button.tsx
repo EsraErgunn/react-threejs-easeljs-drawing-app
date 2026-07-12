@@ -12,10 +12,14 @@ const Button: React.FC<ButtonProps> = ({ children, onClick, className = '', isAc
     <button
       onClick={onClick}
       className={`
-        flex items-center w-full space-x-2 text-gray-100 p-3 rounded-md 
-        transition-all duration-150 transform hover:scale-105 hover:text-white 
-        focus:outline-none focus:shadow-outline 
-        ${isActive ? 'scale-105 text-white bg-red-500' : 'bg-gradient-to-r from-purple-400 via-pink-500 to-red-500'}
+        flex items-center w-full space-x-2 p-3 rounded-md text-[13.5px] font-medium
+        transition-all duration-150
+        focus:outline-none
+        ${
+          isActive
+            ? 'bg-[#2F5D9F] text-white'
+            : 'bg-transparent text-[#2B2A28] hover:bg-[#DCE7F5]'
+        }
         ${className}
       `}
     >

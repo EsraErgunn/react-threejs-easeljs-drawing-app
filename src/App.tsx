@@ -3,12 +3,13 @@ import './App.css'
 import React, { useRef, useEffect, useState, useCallback } from 'react'
 import { getRandomColor } from './utils'
 // @ts-expect-error -> no support for EaselJS in TypeScript -> https://github.com/CreateJS/EaselJS/issues/796
-import { Stage, Shape, Ticker } from '@createjs/easeljs'
+import { Stage, Shape, Ticker, Shadow } from '@createjs/easeljs'
 import { Shape as ShapeInterface } from './interfaces'
 import { defaultPathThickness, ShapeType } from './utils/constants'
 import Sidebar from './components/Sidebar'
 import ThreeJSViewer from './components/ThreeJSViewer'
 import { isEmpty } from 'lodash'
+import { draw2D, draw2DRegistry } from './shapes/draw2D'
 
 const Canvas: React.FC = () => {
   const [pathThickness, setPathThickness] = useState(defaultPathThickness)
@@ -23,12 +24,26 @@ const Canvas: React.FC = () => {
   const [is3DMode, setIs3DMode] = useState(false)
   const pathColor = useRef(getRandomColor())
 
+  const [gridEnabled, setGridEnabled] = useState(true)
+  const [snapEnabled, setSnapEnabled] = useState(true)
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
+  const GRID_SIZE = 24
+
   const selectedIdRef = useRef<number | undefined>(undefined)
   const pathPointsRef = useRef<{ x: number; y: number }[]>([])
 
   const toggleViewMode = () => setIs3DMode(!is3DMode)
 
   const getStrokeThickness = (thickness?: number) => thickness ?? pathThickness
+
+  // Snaps a raw mouse coordinate to the nearest grid intersection when Snap is on.
+  const snapPoint = useCallback(
+    (x: number, y: number) => {
+      if (!snapEnabled) return { x, y }
+      return { x: Math.round(x / GRID_SIZE) * GRID_SIZE, y: Math.round(y / GRID_SIZE) * GRID_SIZE }
+    },
+    [snapEnabled]
+  )
 
   // Function to handle shape creation
   const createShape = useCallback(
@@ -39,34 +54,8 @@ const Canvas: React.FC = () => {
       const shape = new Shape()
       const g = shape.graphics
 
-      switch (props.type) {
-        case 'rectangle':
-          g.beginFill(props.fillColor).beginStroke(props.strokeColor).drawRect(0, 0, props.width, props.height)
-          break
-        case 'circle':
-          g.beginFill(props.fillColor).beginStroke(props.strokeColor).drawCircle(0, 0, props.radius)
-          break
-        case 'line':
-          if (props.endX === undefined || props.endY === undefined) return
-
-          g.beginStroke(props.strokeColor)
-            .setStrokeStyle(getStrokeThickness(props?.thickness))
-            .moveTo(0, 0)
-            .lineTo(props.endX - props.x, props.endY - props.y)
-          break
-        case 'path':
-          if (props?.points && props.points?.length > 1) {
-            g.beginStroke(props.strokeColor).setStrokeStyle(getStrokeThickness(props?.thickness))
-            g.moveTo(props.points[0].x, props.points[0].y)
-
-            props.points.forEach((point: { x: number; y: number }, index: number) => {
-              if (index > 0) g.lineTo(point.x, point.y)
-            })
-          }
-          break
-        default:
-          return
-      }
+      if (!props.type || !(props.type in draw2DRegistry)) return
+      draw2D(g, props, getStrokeThickness(props?.thickness))
 
       shape.x = props.x
       shape.y = props.y
@@ -89,7 +78,7 @@ const Canvas: React.FC = () => {
         this.x = stageX + offset.x
         this.y = stageY + offset.y
 
-        if (props.type === 'line') {
+        if (['line', 'arrow'].includes(props.type ?? '')) {
           if (props.endX === undefined || props.endY === undefined) return
 
           const dx = this.x - props.x
@@ -103,11 +92,8 @@ const Canvas: React.FC = () => {
 
           const g = this.graphics
           g.clear()
-            .beginStroke(props.strokeColor)
-            .setStrokeStyle(getStrokeThickness(props?.thickness))
-            .moveTo(0, 0)
-            .lineTo(props.endX - props.x, props.endY - props.y)
-        } else if (props.type === 'path' && props.points) {
+          draw2D(g, props, getStrokeThickness(props?.thickness))
+        } else if (['path', 'polygon'].includes(props.type ?? '') && props.points) {
           // Update path points relative to new position
           const { x, y } = props
 
@@ -132,7 +118,7 @@ const Canvas: React.FC = () => {
         setShapes(prevShapes =>
           prevShapes.map(shape => {
             if (shape.id === id) {
-              if (shape.type === 'line') return { ...shape, x, y, endX: props.endX, endY: props.endY }
+              if (['line', 'arrow'].includes(shape.type ?? '')) return { ...shape, x, y, endX: props.endX, endY: props.endY }
               return { ...shape, x, y, points: props?.points }
             }
             return shape
@@ -169,7 +155,7 @@ const Canvas: React.FC = () => {
     const { x: startX, y: startY } = startPoint
     let thickness = pathThickness
 
-    if (['line', 'path'].includes(shapeType) && currentShape?.graphics?._strokeStyle?.width) {
+    if (['line', 'arrow', 'path', 'polygon'].includes(shapeType) && currentShape?.graphics?._strokeStyle?.width) {
       thickness = currentShape?.graphics?._strokeStyle?.width
     }
 
@@ -187,6 +173,16 @@ const Canvas: React.FC = () => {
       case 'line':
         g.beginStroke(pathColor.current).setStrokeStyle(thickness).moveTo(startX, startY).lineTo(x, y)
         break
+      case 'arrow': {
+        const angle = Math.atan2(y - startY, x - startX)
+        const headLength = Math.max(12, thickness * 2.5)
+        const headAngle = Math.PI / 7
+
+        g.beginStroke(pathColor.current).setStrokeStyle(thickness).moveTo(startX, startY).lineTo(x, y)
+        g.moveTo(x, y).lineTo(x - headLength * Math.cos(angle - headAngle), y - headLength * Math.sin(angle - headAngle))
+        g.moveTo(x, y).lineTo(x - headLength * Math.cos(angle + headAngle), y - headLength * Math.sin(angle + headAngle))
+        break
+      }
       case 'path': {
         const newPoints = g.beginStroke(pathColor.current).setStrokeStyle(thickness)
 
@@ -197,6 +193,23 @@ const Canvas: React.FC = () => {
         }
 
         newPoints.lineTo(x, y)
+        break
+      }
+      case 'polygon': {
+        const previewPoints = g.beginStroke(pathColor.current).setStrokeStyle(thickness)
+
+        if (isEmpty(pathPointsRef.current)) {
+          previewPoints.moveTo(startX, startY)
+        } else {
+          pathPointsRef.current.forEach(point => previewPoints.lineTo(point.x, point.y))
+        }
+
+        previewPoints.lineTo(x, y)
+
+        // Faint hint line back to the first vertex, showing where it will close
+        if (pathPointsRef.current.length > 1) {
+          g.beginStroke('rgba(0,0,0,0.25)').setStrokeStyle(1).moveTo(x, y).lineTo(startX, startY)
+        }
       }
     }
 
@@ -243,6 +256,18 @@ const Canvas: React.FC = () => {
           thickness: pathThickness,
         }
         break
+      case 'arrow':
+        shapeProps = {
+          type: 'arrow',
+          fillColor: 'transparent',
+          strokeColor: pathColor.current,
+          x: startPoint.x,
+          y: startPoint.y,
+          endX: x,
+          endY: y,
+          thickness: pathThickness,
+        }
+        break
       default:
         return
     }
@@ -260,43 +285,58 @@ const Canvas: React.FC = () => {
     (event: React.MouseEvent<HTMLCanvasElement>) => {
       if (!isDrawing) pathColor.current = getRandomColor()
       const { offsetX, offsetY } = event.nativeEvent
+      const { x, y } = snapPoint(offsetX, offsetY)
 
-      if (shapeType === 'path') {
-        pathPointsRef.current.push({ x: offsetX, y: offsetY })
+      if (['path', 'polygon'].includes(shapeType)) {
+        pathPointsRef.current.push({ x, y })
       }
 
       const clickedShape = stageRef.current?.getObjectsUnderPoint(offsetX, offsetY, 1)?.[0] as ShapeInterface
 
       if (clickedShape) {
+        if (selectedShape && selectedShape.id !== clickedShape.id) {
+          ;(selectedShape as unknown as Shape).shadow = null
+        }
+        ;(clickedShape as unknown as Shape).shadow = new Shadow('#2F5D9F', 0, 0, 14)
+        stageRef.current?.update()
+
         selectedIdRef.current = clickedShape?.id as number
         setSelectedShape(clickedShape)
       } else {
-        startDrawing(offsetX, offsetY)
+        if (selectedShape) {
+          ;(selectedShape as unknown as Shape).shadow = null
+          setSelectedShape(null)
+          stageRef.current?.update()
+        }
+        startDrawing(x, y)
       }
     },
-    [shapeType, isDrawing]
+    [shapeType, isDrawing, snapPoint, selectedShape]
   )
 
   const handleCanvasMouseMove = useCallback(
     (event: React.MouseEvent<HTMLCanvasElement>) => {
       const { offsetX, offsetY } = event.nativeEvent
+      setMousePos({ x: offsetX, y: offsetY })
 
       if (isDrawing) {
-        draw(offsetX, offsetY)
+        const { x, y } = snapPoint(offsetX, offsetY)
+        draw(x, y)
       }
     },
-    [isDrawing, shapeType]
+    [isDrawing, shapeType, snapPoint]
   )
 
   const handleCanvasMouseUp = useCallback(
     (event: React.MouseEvent<HTMLCanvasElement>) => {
       const { offsetX, offsetY } = event.nativeEvent
+      const { x, y } = snapPoint(offsetX, offsetY)
 
       if (isDrawing) {
-        if (shapeType === 'path') {
-          pathPointsRef.current = [...pathPointsRef.current, { x: offsetX, y: offsetY }]
+        if (['path', 'polygon'].includes(shapeType)) {
+          pathPointsRef.current = [...pathPointsRef.current, { x, y }]
         } else {
-          endDrawing(offsetX, offsetY)
+          endDrawing(x, y)
         }
       } else if (shapeType === 'line') {
         // Find the shape with the corresponding id
@@ -356,25 +396,30 @@ const Canvas: React.FC = () => {
     pathPointsRef.current = []
   }, [])
 
+  // Deletes the currently selected shape -- shared by the Delete/Backspace
+  // key handler and the "Delete Selected" sidebar button.
+  const deleteSelected = useCallback(() => {
+    const stage = stageRef.current
+    if (!stage || !selectedShape) return
+
+    stage.removeChild(selectedShape)
+    setShapes(prevShapes => prevShapes.filter(shape => shape.id !== selectedShape?.id))
+    setSelectedShape(null)
+    stage.update()
+  }, [selectedShape])
+
   // Keyboard delete, backspace handlers
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (['Delete', 'Backspace'].includes(event.key) && selectedShape) {
-        const stage = stageRef.current
-
-        if (stage) {
-          stage.removeChild(selectedShape)
-          setSelectedShape(null)
-          setShapes(prevShapes => prevShapes.filter(shape => shape.id !== selectedShape?.id))
-          stage.update()
-        }
+        deleteSelected()
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
 
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedShape])
+  }, [selectedShape, deleteSelected])
 
   useEffect(() => {
     // With this effect, we can finalize the path if the user right clicks
@@ -387,6 +432,31 @@ const Canvas: React.FC = () => {
             type: 'path',
             fillColor: pathColor.current,
             strokeColor: pathColor.current,
+            x: 0,
+            y: 0,
+            points: pathPointsRef.current,
+            instance: stageRef.current?.children[stageRef.current?.children.length - 1] as Shape,
+            thickness: pathThickness,
+          }
+
+          stageRef.current?.removeChild(currentShape)
+          stageRef.current?.update()
+
+          createShape({
+            ...current,
+          })
+
+          pathPointsRef.current = []
+          setStartPoint(null)
+        } else if (
+          shapeType === 'polygon' &&
+          Array.isArray(pathPointsRef.current) &&
+          pathPointsRef.current.length > 2
+        ) {
+          const current = {
+            type: 'polygon',
+            fillColor: pathColor.current,
+            strokeColor: getRandomColor(),
             x: 0,
             y: 0,
             points: pathPointsRef.current,
@@ -421,8 +491,25 @@ const Canvas: React.FC = () => {
   }, [shapeType])
 
   return (
-    <div className='min-h-screen min-w-full bg-gradient-to-r from-purple-400 via-pink-500 to-red-500 p-8'>
-      <div className='flex gap-8 p-4 min-w-full'>
+    <div className='min-h-screen min-w-full bg-[#F7F5F0] p-8'>
+      <div className='max-w-[1180px] mx-auto mb-6 flex items-center justify-between bg-white border border-[#E2DED4] rounded-[10px] px-5 py-3.5 shadow-sm'>
+        <div className='flex items-center gap-2'>
+          <span className='inline-block w-[22px] h-[22px] rounded-md bg-[#2F5D9F]'></span>
+          <span
+            className='font-semibold text-[17px] text-[#2B2A28] tracking-tight'
+            style={{ fontFamily: "'Space Grotesk', sans-serif" }}
+          >
+            DrawBoard
+          </span>
+        </div>
+        {!is3DMode && (
+          <div className='flex gap-3.5 text-[12px] text-[#8A8578] tabular-nums'>
+            <span>X: {mousePos.x}</span>
+            <span>Y: {mousePos.y}</span>
+          </div>
+        )}
+      </div>
+      <div className='flex gap-8 max-w-[1180px] mx-auto'>
         <Sidebar
           clearShapes={clearShapes}
           createShape={createShape}
@@ -433,13 +520,15 @@ const Canvas: React.FC = () => {
           is3DMode={is3DMode}
           pathThickness={pathThickness}
           setPathThickness={setPathThickness}
+          deleteSelected={deleteSelected}
+          hasSelection={!!selectedShape}
         />
         <div
           id='CanvasContainer'
-          className='flex-1 bg-white rounded-lg shadow-lg border border-gray-400 rounded rounded-3xl shadow-lg cursor-crosshair p-0 max-w-[800px]'
+          className='flex-1 bg-white rounded-[10px] shadow-sm border border-[#E2DED4] cursor-crosshair p-0 max-w-[800px] flex flex-col overflow-hidden'
         >
           <div
-            className={`flex-1 bg-white rounded-lg shadow-lg border border-gray-400 rounded rounded-3xl shadow-lg p-0 max-w-[800px] ${
+            className={`flex-1 bg-white rounded-[10px] shadow-sm border border-[#E2DED4] p-0 max-w-[800px] ${
               is3DMode ? 'block' : 'hidden'
             }`}
           >
@@ -447,11 +536,35 @@ const Canvas: React.FC = () => {
           </div>
 
           <div
-            id='CanvasContainer'
-            className={`flex-1 bg-white rounded-lg shadow-lg border border-gray-400 rounded rounded-3xl shadow-lg cursor-crosshair p-0 max-w-[800px] ${
-              !is3DMode ? 'block' : 'hidden'
-            } `}
+            id='DrawingCanvasContainer'
+            className={`flex-1 flex flex-col p-0 max-w-[800px] ${!is3DMode ? 'block' : 'hidden'} `}
           >
+            <div className='flex gap-1.5 px-3.5 py-2.5 border-b border-[#E2DED4]'>
+              <span className='text-[11.5px] font-semibold px-2.5 py-1.5 rounded-md bg-[#DCE7F5] text-[#2F5D9F]'>
+                {shapeType.charAt(0).toUpperCase() + shapeType.slice(1)}
+              </span>
+              <button
+                onClick={() => setGridEnabled(!gridEnabled)}
+                className={`text-[11.5px] font-semibold px-2.5 py-1.5 rounded-md border transition-colors ${
+                  gridEnabled
+                    ? 'bg-[#DCE7F5] text-[#2F5D9F] border-[#DCE7F5]'
+                    : 'bg-[#F7F5F0] text-[#8A8578] border-[#E2DED4]'
+                }`}
+              >
+                Grid: {gridEnabled ? 'Açık' : 'Kapalı'}
+              </button>
+              <button
+                onClick={() => setSnapEnabled(!snapEnabled)}
+                className={`text-[11.5px] font-semibold px-2.5 py-1.5 rounded-md border transition-colors ${
+                  snapEnabled
+                    ? 'bg-[#DCE7F5] text-[#2F5D9F] border-[#DCE7F5]'
+                    : 'bg-[#F7F5F0] text-[#8A8578] border-[#E2DED4]'
+                }`}
+              >
+                Snap: {snapEnabled ? 'Açık' : 'Kapalı'}
+              </button>
+            </div>
+
             <canvas
               ref={canvasRef}
               width={800}
@@ -459,7 +572,18 @@ const Canvas: React.FC = () => {
               onMouseDown={handleCanvasMouseDown}
               onMouseMove={handleCanvasMouseMove}
               onMouseUp={handleCanvasMouseUp}
+              style={{
+                backgroundImage: gridEnabled
+                  ? 'linear-gradient(#E2DED4 1px, transparent 1px), linear-gradient(90deg, #E2DED4 1px, transparent 1px)'
+                  : 'none',
+                backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
+              }}
             />
+
+            <div className='flex justify-between px-3.5 py-2 text-[11px] text-[#8A8578] border-t border-[#E2DED4]'>
+              <span>{shapes.length} nesne</span>
+              <span>{snapEnabled ? `${GRID_SIZE}px grid'e yapıştırılıyor` : 'Serbest konumlandırma'}</span>
+            </div>
           </div>
         </div>
       </div>
