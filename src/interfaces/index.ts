@@ -31,4 +31,6 @@ export interface SidebarProps {
   setPathThickness: (thickness: number) => void
   deleteSelected: () => void
   hasSelection: boolean
+  selectedColor: string | null
+  setSelectedColor: (color: string | null) => void
 }

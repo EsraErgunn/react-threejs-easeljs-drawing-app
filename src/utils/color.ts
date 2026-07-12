@@ -1,7 +1,7 @@
 // Curated palette that stays legible on the paper canvas and doesn't clash
 // with the accent blue -- instead of fully random hex, which produced
 // neon/garish combinations.
-const palette = [
+export const palette = [
   '#2F5D9F', // blueprint blue
   '#3E7CB1', // sky blue
   '#4E8098', // teal
