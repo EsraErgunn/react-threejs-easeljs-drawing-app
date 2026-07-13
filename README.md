@@ -2,6 +2,10 @@
 
 A collaborative 2D drawing tool that turns your sketches into 3D. Draw shapes on a canvas, watch them extrude into a Three.js scene, and — with realtime mode on — share the board with anyone: their cursor moves next to yours, their shapes appear as they draw them, and there's a chat panel to talk it through.
 
+**[Try it live →](https://react-threejs-easeljs-drawing-app.vercel.app)** — open it in two windows, hit the switch in the top bar in both, and draw.
+
+> The collaboration server runs on a free Render instance, which sleeps after 15 minutes of inactivity. The first connection of the day can take 30–50 seconds to wake it up; after that it's instant.
+
 Forked from [mustafacagri/react-threejs-easeljs-drawing-app](https://github.com/mustafacagri/react-threejs-easeljs-drawing-app) and extended with new shapes, freehand drawing, curve smoothing, a color picker, and a Socket.IO collaboration server.
 
 <!-- Record two browser windows side by side, drawing at the same time.
@@ -127,6 +131,29 @@ Conflict handling is last-write-wins: if two people drag the same shape at once,
 ## Stack
 
 React 18 · TypeScript · Vite · EaselJS (2D canvas) · Three.js (3D) · Socket.IO (realtime) · Express · Tailwind · Lodash
+
+## Deployment
+
+The two halves deploy to different places, because they need different things. The frontend is static files — any CDN will do. The server is not: Socket.IO needs a process that stays alive and holds open WebSocket connections, which rules out serverless platforms entirely.
+
+**Server → [Render](https://render.com)** (free tier). New Web Service, pointed at this repo, with:
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | `server` |
+| Build Command | `npm install` |
+| Start Command | `npm start` |
+
+**Frontend → [Vercel](https://vercel.com)** (free tier). Import the repo; it detects Vite on its own.
+
+The two then have to be introduced to each other, and it's easy to get this backwards — each side needs the *other's* URL:
+
+| Where | Variable | Value |
+| --- | --- | --- |
+| Vercel | `VITE_SOCKET_URL` | the Render URL |
+| Render | `CLIENT_ORIGIN` | the Vercel URL |
+
+No trailing slashes — the browser sends its `Origin` header without one, and the comparison is exact. Vercel doesn't rebuild when you add an environment variable, so redeploy manually afterwards or the new value won't be in the bundle.
 
 ## Notes
 

@@ -13,7 +13,7 @@ import {
   ExportIcon,
   ViewIn3DIcon,
   ViewIn2DIcon,
-} from './ui/Icons'
+} from './ui/icons'
 
 export default function Sidebar({
   clearShapes,
