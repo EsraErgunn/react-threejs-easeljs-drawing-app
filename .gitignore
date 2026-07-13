@@ -28,3 +28,7 @@ dist-ssr
 tsconfig.app.tsbuildinfo
 tsconfig.node.tsbuildinfo
 tsconfig.tsbuildinfo
+
+.env
+server/node_modules
+server/.env

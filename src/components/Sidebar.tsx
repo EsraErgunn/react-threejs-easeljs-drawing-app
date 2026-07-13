@@ -198,7 +198,7 @@ export default function Sidebar({
             </Button>
 
             <Button
-              onClick={clearShapes}
+              onClick={() => clearShapes()}
               className='mt-2'
             >
               <ClearAllIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />

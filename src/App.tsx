@@ -11,6 +11,8 @@ import ThreeJSViewer from './components/ThreeJSViewer'
 import { isEmpty } from 'lodash'
 import { draw2D, draw2DRegistry } from './shapes/draw2D'
 import { simplifyPoints } from './utils/smoothing'
+import { useCollaboration } from './hooks/useCollaboration'
+import { generateShapeId, getRoomId, getRoomLink } from './utils/collab'
 
 const Canvas: React.FC = () => {
   const [pathThickness, setPathThickness] = useState(defaultPathThickness)
@@ -37,6 +39,16 @@ const Canvas: React.FC = () => {
   const selectedIdRef = useRef<number | undefined>(undefined)
   const pathPointsRef = useRef<{ x: number; y: number }[]>([])
 
+  // --- collaboration -------------------------------------------------------
+  //
+  // createShape and the EaselJS event handlers need to broadcast, but they're
+  // defined before the hook runs. A ref breaks that circular dependency: the
+  // handlers read collabRef.current at call time, by which point it's set.
+  const collabRef = useRef<ReturnType<typeof useCollaboration> | null>(null)
+  const [collabEnabled, setCollabEnabled] = useState(false)
+  const [roomId] = useState(getRoomId)
+  const [linkCopied, setLinkCopied] = useState(false)
+
   const toggleViewMode = () => setIs3DMode(!is3DMode)
 
   const getStrokeThickness = (thickness?: number) => thickness ?? pathThickness
@@ -50,9 +62,12 @@ const Canvas: React.FC = () => {
     [snapEnabled]
   )
 
-  // Function to handle shape creation
+  // Function to handle shape creation.
+  //
+  // `broadcast` is false when the shape arrived from another user -- re-sending
+  // it would bounce it around the room forever.
   const createShape = useCallback(
-    (props: ShapeInterface) => {
+    (props: ShapeInterface, { broadcast = true }: { broadcast?: boolean } = {}) => {
       const stage = stageRef.current
       if (!stage) return
 
@@ -64,6 +79,13 @@ const Canvas: React.FC = () => {
 
       shape.x = props.x
       shape.y = props.y
+
+      // Keep the id the server already knows (remote shapes) or mint a globally
+      // unique one (local shapes), then pin it onto the EaselJS instance so
+      // lookups by id behave identically on every client.
+      const shapeId = props.id ?? generateShapeId()
+      shape.id = shapeId
+      props.id = shapeId
 
       // Handle mousedown event
       shape.on('mousedown', function (this: Shape, evt: { stageX: number; stageY: number }) {
@@ -123,23 +145,27 @@ const Canvas: React.FC = () => {
         setShapes(prevShapes =>
           prevShapes.map(shape => {
             if (shape.id === id) {
-              if (['line', 'arrow'].includes(shape.type ?? '')) return { ...shape, x, y, endX: props.endX, endY: props.endY }
-              return { ...shape, x, y, points: props?.points }
+              const moved = ['line', 'arrow'].includes(shape.type ?? '')
+                ? { ...shape, x, y, endX: props.endX, endY: props.endY }
+                : { ...shape, x, y, points: props?.points }
+
+              collabRef.current?.broadcastUpdate(moved)
+              return moved
             }
             return shape
           })
         )
       })
 
-      props.id = shape?.id || shapes.length + 1
-
       stage.addChild(shape)
       setShapes(prevShapes => [...prevShapes, { ...props, instance: shape }])
       stage.update()
 
+      if (broadcast) collabRef.current?.broadcastAdd({ ...props })
+
       return shape
     },
-    [shapes]
+    []
   )
 
   const startDrawing = (x: number, y: number) => {
@@ -323,6 +349,7 @@ const Canvas: React.FC = () => {
     (event: React.MouseEvent<HTMLCanvasElement>) => {
       const { offsetX, offsetY } = event.nativeEvent
       setMousePos({ x: offsetX, y: offsetY })
+      collabRef.current?.broadcastCursor(offsetX, offsetY)
 
       if (isDrawing) {
         if (shapeType === 'path') {
@@ -424,7 +451,7 @@ const Canvas: React.FC = () => {
   }, [])
 
   // Clear all shapes
-  const clearShapes = useCallback(() => {
+  const clearShapes = useCallback(({ broadcast = true }: { broadcast?: boolean } = {}) => {
     const stage = stageRef.current
 
     if (stage) {
@@ -437,7 +464,79 @@ const Canvas: React.FC = () => {
     setSelectedShape(null)
     setIsDrawing(false)
     pathPointsRef.current = []
+
+    if (broadcast) collabRef.current?.broadcastClear()
   }, [])
+
+  // --- incoming from other users -------------------------------------------
+
+  const handleRemoteAdd = useCallback(
+    (shape: ShapeInterface) => {
+      createShape(shape, { broadcast: false })
+    },
+    [createShape]
+  )
+
+  /** Someone else moved a shape: redraw the EaselJS instance at its new spot. */
+  const handleRemoteUpdate = useCallback((shape: ShapeInterface) => {
+    const stage = stageRef.current
+    if (!stage) return
+
+    const instance = stage.children.find((child: Shape) => child.id === shape.id)
+    if (!instance) return
+
+    instance.x = shape.x
+    instance.y = shape.y
+
+    const g = instance.graphics
+    g.clear()
+    draw2D(g, shape, shape.thickness ?? defaultPathThickness)
+
+    setShapes(prev => prev.map(s => (s.id === shape.id ? { ...shape, instance } : s)))
+    stage.update()
+  }, [])
+
+  const handleRemoteDelete = useCallback((shapeId: number) => {
+    const stage = stageRef.current
+    if (!stage) return
+
+    const instance = stage.children.find((child: Shape) => child.id === shapeId)
+    if (instance) stage.removeChild(instance)
+
+    setShapes(prev => prev.filter(s => s.id !== shapeId))
+    setSelectedShape(prev => (prev?.id === shapeId ? null : prev))
+    stage.update()
+  }, [])
+
+  const handleRemoteClear = useCallback(() => {
+    clearShapes({ broadcast: false })
+  }, [clearShapes])
+
+  /** Wipe the board and rebuild it from a full shape list (join / bulk replace). */
+  const rebuildBoard = useCallback(
+    (incoming: ShapeInterface[]) => {
+      clearShapes({ broadcast: false })
+      incoming.forEach(shape => createShape({ ...shape }, { broadcast: false }))
+    },
+    [clearShapes, createShape]
+  )
+
+  const collab = useCollaboration({
+    roomId,
+    enabled: collabEnabled,
+    onRemoteAdd: handleRemoteAdd,
+    onRemoteUpdate: handleRemoteUpdate,
+    onRemoteDelete: handleRemoteDelete,
+    onRemoteClear: handleRemoteClear,
+    onRemoteReplace: rebuildBoard,
+    onInitialState: rebuildBoard,
+  })
+
+  // Expose the broadcasters to createShape's EaselJS handlers, which run
+  // outside React's render cycle.
+  useEffect(() => {
+    collabRef.current = collab
+  }, [collab])
 
   // Deletes the currently selected shape -- shared by the Delete/Backspace
   // key handler and the "Delete Selected" sidebar button.
@@ -445,10 +544,14 @@ const Canvas: React.FC = () => {
     const stage = stageRef.current
     if (!stage || !selectedShape) return
 
+    const deletedId = selectedShape.id as number
+
     stage.removeChild(selectedShape)
-    setShapes(prevShapes => prevShapes.filter(shape => shape.id !== selectedShape?.id))
+    setShapes(prevShapes => prevShapes.filter(shape => shape.id !== deletedId))
     setSelectedShape(null)
     stage.update()
+
+    collabRef.current?.broadcastDelete(deletedId)
   }, [selectedShape])
 
   // The selected shape's stored props (the EaselJS instance only knows its
@@ -464,10 +567,15 @@ const Canvas: React.FC = () => {
       return
 
     const simplified = simplifyPoints(selectedShapeProps.points, 4)
+    const oldId = selectedShapeProps.id as number
 
     stage.removeChild(selectedShape)
-    setShapes(prevShapes => prevShapes.filter(shape => shape.id !== selectedShapeProps.id))
+    setShapes(prevShapes => prevShapes.filter(shape => shape.id !== oldId))
     setSelectedShape(null)
+
+    // Smoothing replaces the shape: tell the room the old one is gone, then
+    // createShape broadcasts the smoothed replacement.
+    collabRef.current?.broadcastDelete(oldId)
 
     createShape({
       ...selectedShapeProps,
@@ -575,12 +683,60 @@ const Canvas: React.FC = () => {
             DrawBoard
           </span>
         </div>
-        {!is3DMode && (
-          <div className='flex gap-3.5 text-[12px] text-[#8A8578] tabular-nums'>
-            <span>X: {mousePos.x}</span>
-            <span>Y: {mousePos.y}</span>
-          </div>
-        )}
+
+        <div className='flex items-center gap-4'>
+          {!is3DMode && (
+            <div className='flex gap-3.5 text-[12px] text-[#8A8578] tabular-nums'>
+              <span>X: {mousePos.x}</span>
+              <span>Y: {mousePos.y}</span>
+            </div>
+          )}
+
+          {collabEnabled && collab.connected && (
+            <>
+              <div className='flex items-center'>
+                {collab.users.map((user, index) => (
+                  <div
+                    key={user.id}
+                    className='w-[26px] h-[26px] rounded-full border-2 border-white flex items-center justify-center text-[10px] font-bold text-white'
+                    style={{ backgroundColor: user.color, marginLeft: index === 0 ? 0 : -8 }}
+                    title={user.id === collab.me?.id ? `${user.name} (sen)` : user.name}
+                  >
+                    {user.name.replace(/\D/g, '') || '?'}
+                  </div>
+                ))}
+              </div>
+
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(getRoomLink(roomId))
+                  setLinkCopied(true)
+                  setTimeout(() => setLinkCopied(false), 2000)
+                }}
+                className='text-[11.5px] font-semibold px-3 py-1.5 rounded-md border border-[#E2DED4] bg-[#F7F5F0] text-[#8A8578] hover:border-[#2F5D9F] hover:text-[#2F5D9F] transition-colors'
+                title='Oda bağlantısını kopyala ve arkadaşına gönder'
+              >
+                {linkCopied ? '✓ Kopyalandı' : '🔗 Davet et'}
+              </button>
+            </>
+          )}
+
+          <button
+            onClick={() => setCollabEnabled(!collabEnabled)}
+            className={`text-[11.5px] font-semibold px-3 py-1.5 rounded-md border transition-colors ${
+              collabEnabled && collab.connected
+                ? 'bg-[#DCE7F5] text-[#2F5D9F] border-[#DCE7F5]'
+                : collabEnabled
+                  ? 'bg-[#FDF0E4] text-[#B1673B] border-[#F0DCC8]'
+                  : 'bg-[#F7F5F0] text-[#8A8578] border-[#E2DED4] hover:border-[#2F5D9F] hover:text-[#2F5D9F]'
+            }`}
+            title={collabEnabled ? `Oda: ${roomId}` : 'Gerçek zamanlı işbirliğini başlat'}
+          >
+            {!collabEnabled && '○ Çevrimdışı'}
+            {collabEnabled && collab.connected && `● Canlı · ${collab.users.length} kişi`}
+            {collabEnabled && !collab.connected && '◌ Bağlanıyor…'}
+          </button>
+        </div>
       </div>
       <div className='flex gap-8 max-w-[1180px] mx-auto'>
         <Sidebar
@@ -642,20 +798,50 @@ const Canvas: React.FC = () => {
               </button>
             </div>
 
-            <canvas
-              ref={canvasRef}
-              width={800}
-              height={700}
-              onMouseDown={handleCanvasMouseDown}
-              onMouseMove={handleCanvasMouseMove}
-              onMouseUp={handleCanvasMouseUp}
-              style={{
-                backgroundImage: gridEnabled
-                  ? 'linear-gradient(#E2DED4 1px, transparent 1px), linear-gradient(90deg, #E2DED4 1px, transparent 1px)'
-                  : 'none',
-                backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
-              }}
-            />
+            <div className='relative'>
+              <canvas
+                ref={canvasRef}
+                width={800}
+                height={700}
+                onMouseDown={handleCanvasMouseDown}
+                onMouseMove={handleCanvasMouseMove}
+                onMouseUp={handleCanvasMouseUp}
+                style={{
+                  backgroundImage: gridEnabled
+                    ? 'linear-gradient(#E2DED4 1px, transparent 1px), linear-gradient(90deg, #E2DED4 1px, transparent 1px)'
+                    : 'none',
+                  backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
+                }}
+              />
+
+              {/* Other people's cursors, drawn over the canvas. pointer-events
+                  is off so they never intercept the local user's clicks. */}
+              {collabEnabled &&
+                Object.values(collab.cursors).map(cursor => (
+                  <div
+                    key={cursor.userId}
+                    className='absolute pointer-events-none transition-transform duration-75 ease-linear'
+                    style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)`, top: 0, left: 0 }}
+                  >
+                    <svg
+                      width='18'
+                      height='18'
+                      viewBox='0 0 24 24'
+                      fill={cursor.color}
+                      stroke='white'
+                      strokeWidth={1.5}
+                    >
+                      <path d='M4 2l7 18 2.5-7.5L21 10z' />
+                    </svg>
+                    <span
+                      className='ml-3 px-1.5 py-0.5 rounded text-[10px] font-semibold text-white whitespace-nowrap'
+                      style={{ backgroundColor: cursor.color }}
+                    >
+                      {cursor.name}
+                    </span>
+                  </div>
+                ))}
+            </div>
 
             <div className='flex justify-between px-3.5 py-2 text-[11px] text-[#8A8578] border-t border-[#E2DED4]'>
               <span>{shapes.length} nesne</span>
