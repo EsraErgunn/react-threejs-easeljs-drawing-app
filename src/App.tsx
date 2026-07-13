@@ -8,6 +8,7 @@ import { Shape as ShapeInterface } from './interfaces'
 import { defaultPathThickness, ShapeType } from './utils/constants'
 import Sidebar from './components/Sidebar'
 import ThreeJSViewer from './components/ThreeJSViewer'
+import ChatPanel from './components/ChatPanel'
 import { isEmpty } from 'lodash'
 import { draw2D, draw2DRegistry } from './shapes/draw2D'
 import { simplifyPoints } from './utils/smoothing'
@@ -673,7 +674,7 @@ const Canvas: React.FC = () => {
 
   return (
     <div className='min-h-screen min-w-full bg-[#F7F5F0] p-8'>
-      <div className='max-w-[1180px] mx-auto mb-6 flex items-center justify-between bg-white border border-[#E2DED4] rounded-[10px] px-5 py-3.5 shadow-sm'>
+      <div className='max-w-[1480px] mx-auto mb-6 flex items-center justify-between bg-white border border-[#E2DED4] rounded-[10px] px-5 py-3.5 shadow-sm'>
         <div className='flex items-center gap-2'>
           <span className='inline-block w-[22px] h-[22px] rounded-md bg-[#2F5D9F]'></span>
           <span
@@ -738,7 +739,7 @@ const Canvas: React.FC = () => {
           </button>
         </div>
       </div>
-      <div className='flex gap-8 max-w-[1180px] mx-auto'>
+      <div className='flex gap-6 max-w-[1480px] mx-auto items-start'>
         <Sidebar
           clearShapes={clearShapes}
           createShape={createShape}
@@ -758,19 +759,15 @@ const Canvas: React.FC = () => {
         />
         <div
           id='CanvasContainer'
-          className='flex-1 bg-white rounded-[10px] shadow-sm border border-[#E2DED4] cursor-crosshair p-0 max-w-[800px] flex flex-col overflow-hidden'
+          className='bg-white rounded-[10px] shadow-sm border border-[#E2DED4] cursor-crosshair p-0 w-[800px] flex-shrink-0 flex flex-col overflow-hidden'
         >
-          <div
-            className={`flex-1 bg-white rounded-[10px] shadow-sm border border-[#E2DED4] p-0 max-w-[800px] ${
-              is3DMode ? 'block' : 'hidden'
-            }`}
-          >
+          <div className={is3DMode ? 'block' : 'hidden'}>
             <ThreeJSViewer shapes={shapes} />
           </div>
 
           <div
             id='DrawingCanvasContainer'
-            className={`flex-1 flex flex-col p-0 max-w-[800px] ${!is3DMode ? 'block' : 'hidden'} `}
+            className={`flex flex-col p-0 ${!is3DMode ? 'block' : 'hidden'} `}
           >
             <div className='flex gap-1.5 px-3.5 py-2.5 border-b border-[#E2DED4]'>
               <span className='text-[11.5px] font-semibold px-2.5 py-1.5 rounded-md bg-[#DCE7F5] text-[#2F5D9F]'>
@@ -849,6 +846,15 @@ const Canvas: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {collabEnabled && !is3DMode && (
+          <ChatPanel
+            messages={collab.messages}
+            me={collab.me}
+            onSend={collab.sendMessage}
+            connected={collab.connected}
+          />
+        )}
       </div>
     </div>
   )

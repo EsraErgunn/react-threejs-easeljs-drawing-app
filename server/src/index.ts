@@ -49,19 +49,34 @@ interface User {
   color: string
 }
 
+interface ChatMessage {
+  id: string
+  userId: string
+  name: string
+  color: string
+  text: string
+  sentAt: number
+}
+
 // ---- Room state ------------------------------------------------------------
 
 interface Room {
   shapes: Shape[]
   users: Map<string, User>
+  messages: ChatMessage[]
 }
 
 const rooms = new Map<string, Room>()
 
+// Chat history is capped: a room left open for hours shouldn't grow unbounded,
+// and nobody scrolls back that far anyway.
+const MAX_MESSAGES = 100
+const MAX_MESSAGE_LENGTH = 500
+
 const getRoom = (roomId: string): Room => {
   let room = rooms.get(roomId)
   if (!room) {
-    room = { shapes: [], users: new Map() }
+    room = { shapes: [], users: new Map(), messages: [] }
     rooms.set(roomId, room)
   }
   return room
@@ -124,6 +139,7 @@ io.on('connection', (socket: Socket) => {
       shapes: room.shapes,
       you: user,
       users: [...room.users.values()],
+      messages: room.messages,
     })
 
     // Tell everyone else someone arrived.
@@ -182,6 +198,41 @@ io.on('connection', (socket: Socket) => {
 
     room.shapes = shapes
     socket.to(currentRoomId).emit('shapes:replace', shapes)
+  })
+
+  // --- chat ----------------------------------------------------------------
+  //
+  // Unlike cursors, chat IS stored: a message someone sent two minutes ago is
+  // still worth showing to whoever joins next. The sender gets the message
+  // echoed back too (unlike shapes) -- the client doesn't render its own
+  // message optimistically, so the echo is what makes it appear, and it
+  // arrives with the server's id and timestamp already attached.
+
+  socket.on('chat:send', (text: unknown) => {
+    if (!currentRoomId) return
+    if (typeof text !== 'string') return
+
+    const trimmed = text.trim().slice(0, MAX_MESSAGE_LENGTH)
+    if (trimmed.length === 0) return
+
+    const room = getRoom(currentRoomId)
+
+    const message: ChatMessage = {
+      id: `${Date.now()}-${socket.id}`,
+      userId: socket.id,
+      name: user.name,
+      color: user.color,
+      text: trimmed,
+      sentAt: Date.now(),
+    }
+
+    room.messages.push(message)
+    if (room.messages.length > MAX_MESSAGES) {
+      room.messages = room.messages.slice(-MAX_MESSAGES)
+    }
+
+    // io.to (not socket.to) -- everyone in the room, sender included.
+    io.to(currentRoomId).emit('chat:message', message)
   })
 
   // --- cursors -------------------------------------------------------------

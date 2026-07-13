@@ -32,6 +32,15 @@ export interface RemoteCursor {
   y: number
 }
 
+export interface ChatMessage {
+  id: string
+  userId: string
+  name: string
+  color: string
+  text: string
+  sentAt: number
+}
+
 interface UseCollaborationArgs {
   roomId: string
   enabled: boolean
@@ -68,6 +77,7 @@ export const useCollaboration = ({
   const [me, setMe] = useState<User | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [cursors, setCursors] = useState<Record<string, RemoteCursor>>({})
+  const [messages, setMessages] = useState<ChatMessage[]>([])
 
   // Handlers live in a ref so the socket effect doesn't re-run (and reconnect)
   // every time App re-renders with fresh callback identities.
@@ -98,6 +108,7 @@ export const useCollaboration = ({
       setConnected(false)
       setUsers([])
       setCursors({})
+      setMessages([])
       setMe(null)
       return
     }
@@ -115,13 +126,21 @@ export const useCollaboration = ({
       setCursors({})
     })
 
-    socket.on('room:state', (state: { shapes: Shape[]; you: User; users: User[] }) => {
-      setMe(state.you)
-      setUsers(state.users)
-      handlers.current.onInitialState(state.shapes)
-    })
+    socket.on(
+      'room:state',
+      (state: { shapes: Shape[]; you: User; users: User[]; messages: ChatMessage[] }) => {
+        setMe(state.you)
+        setUsers(state.users)
+        setMessages(state.messages ?? [])
+        handlers.current.onInitialState(state.shapes)
+      }
+    )
 
     socket.on('users:update', (list: User[]) => setUsers(list))
+
+    socket.on('chat:message', (message: ChatMessage) => {
+      setMessages(prev => [...prev, message])
+    })
 
     socket.on('shape:add', (shape: Shape) => handlers.current.onRemoteAdd(shape))
     socket.on('shape:update', (shape: Shape) => handlers.current.onRemoteUpdate(shape))
@@ -177,11 +196,20 @@ export const useCollaboration = ({
     socketRef.current?.emit('cursor:move', { x, y })
   }, [])
 
+  const sendMessage = useCallback((text: string) => {
+    const trimmed = text.trim()
+    if (trimmed.length === 0) return
+
+    socketRef.current?.emit('chat:send', trimmed)
+  }, [])
+
   return {
     connected,
     me,
     users,
     cursors,
+    messages,
+    sendMessage,
     broadcastAdd,
     broadcastUpdate,
     broadcastDelete,
