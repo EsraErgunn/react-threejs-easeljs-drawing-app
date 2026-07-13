@@ -8,6 +8,7 @@ import {
   shapeIconRegistry,
   ClearAllIcon,
   DeleteSelectedIcon,
+  SmoothIcon,
   ImportIcon,
   ExportIcon,
   ViewIn3DIcon,
@@ -28,6 +29,8 @@ export default function Sidebar({
   hasSelection,
   selectedColor,
   setSelectedColor,
+  smoothSelected,
+  canSmooth,
 }: Readonly<SidebarProps>) {
   const importFunc = (event: React.ChangeEvent<HTMLInputElement>) => {
     importShapes({ event, createShape, clearShapes })
@@ -153,6 +156,27 @@ export default function Sidebar({
               🎲 Rastgele
             </button>
           </div>
+        </div>
+      )}
+      {!is3DMode && (
+        <div className='bg-white rounded-[10px] shadow-sm border border-[#E2DED4] p-5 mb-4'>
+          <div
+            className='text-[12px] font-bold text-[#8A8578] mb-3 uppercase tracking-[.06em]'
+            style={{ fontFamily: "'Space Grotesk', sans-serif" }}
+          >
+            Smart Tools
+          </div>
+          <Button
+            onClick={smoothSelected}
+            className={!canSmooth ? 'opacity-40 pointer-events-none' : ''}
+          >
+            <SmoothIcon className='w-[16px] h-[16px] mr-2 flex-shrink-0' />
+            Smooth Selected
+          </Button>
+          <p className='text-[11px] text-[#8A8578] mt-2 leading-snug'>
+            Path ile basılı tutup sürükleyerek serbest çizim yap, sonra seçip düzgünleştir — titrek çizgi akıcı
+            eğriye dönüşür.
+          </p>
         </div>
       )}
       <div className='bg-white rounded-[10px] shadow-sm border border-[#E2DED4] p-5'>

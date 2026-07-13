@@ -10,6 +10,7 @@ import Sidebar from './components/Sidebar'
 import ThreeJSViewer from './components/ThreeJSViewer'
 import { isEmpty } from 'lodash'
 import { draw2D, draw2DRegistry } from './shapes/draw2D'
+import { simplifyPoints } from './utils/smoothing'
 
 const Canvas: React.FC = () => {
   const [pathThickness, setPathThickness] = useState(defaultPathThickness)
@@ -324,6 +325,19 @@ const Canvas: React.FC = () => {
       setMousePos({ x: offsetX, y: offsetY })
 
       if (isDrawing) {
+        if (shapeType === 'path') {
+          // True freehand: record every meaningful mouse movement (min 2px
+          // apart to avoid duplicate points). Snap is intentionally bypassed
+          // here -- snapping freehand strokes to the grid would make them
+          // blocky.
+          const last = pathPointsRef.current[pathPointsRef.current.length - 1]
+          if (!last || Math.hypot(offsetX - last.x, offsetY - last.y) > 2) {
+            pathPointsRef.current.push({ x: offsetX, y: offsetY })
+          }
+          draw(offsetX, offsetY)
+          return
+        }
+
         const { x, y } = snapPoint(offsetX, offsetY)
         draw(x, y)
       }
@@ -337,7 +351,32 @@ const Canvas: React.FC = () => {
       const { x, y } = snapPoint(offsetX, offsetY)
 
       if (isDrawing) {
-        if (['path', 'polygon'].includes(shapeType)) {
+        if (shapeType === 'path') {
+          // Freehand stroke ends when the mouse button is released.
+          if (pathPointsRef.current.length > 1) {
+            const current = {
+              type: 'path',
+              fillColor: pathColor.current,
+              strokeColor: pathColor.current,
+              x: 0,
+              y: 0,
+              points: pathPointsRef.current,
+              instance: stageRef.current?.children[stageRef.current?.children.length - 1] as Shape,
+              thickness: pathThickness,
+            }
+
+            stageRef.current?.removeChild(currentShape)
+            stageRef.current?.update()
+
+            createShape({
+              ...current,
+            })
+          }
+
+          pathPointsRef.current = []
+          setStartPoint(null)
+          setIsDrawing(false)
+        } else if (shapeType === 'polygon') {
           pathPointsRef.current = [...pathPointsRef.current, { x, y }]
         } else {
           endDrawing(x, y)
@@ -362,7 +401,7 @@ const Canvas: React.FC = () => {
         )
       }
     },
-    [isDrawing, shapeType]
+    [isDrawing, shapeType, snapPoint, currentShape, pathThickness, createShape]
   )
 
   // Initialize canvas and attach event handlers
@@ -411,6 +450,36 @@ const Canvas: React.FC = () => {
     setSelectedShape(null)
     stage.update()
   }, [selectedShape])
+
+  // The selected shape's stored props (the EaselJS instance only knows its
+  // id; the drawing data lives in the shapes array).
+  const selectedShapeProps = shapes.find(shape => shape.id === (selectedShape?.id as number | undefined))
+
+  // Smooths the selected freehand path: Douglas-Peucker drops the jittery
+  // in-between points, then drawPath renders the survivors as curves.
+  const smoothSelected = useCallback(() => {
+    const stage = stageRef.current
+    if (!stage || !selectedShape || !selectedShapeProps) return
+    if (selectedShapeProps.type !== 'path' || !selectedShapeProps.points || selectedShapeProps.points.length < 3)
+      return
+
+    const simplified = simplifyPoints(selectedShapeProps.points, 4)
+
+    stage.removeChild(selectedShape)
+    setShapes(prevShapes => prevShapes.filter(shape => shape.id !== selectedShapeProps.id))
+    setSelectedShape(null)
+
+    createShape({
+      ...selectedShapeProps,
+      id: undefined,
+      instance: undefined,
+      graphics: undefined,
+      points: simplified,
+      smoothed: true,
+    })
+
+    stage.update()
+  }, [selectedShape, selectedShapeProps, createShape])
 
   // Keyboard delete, backspace handlers
   useEffect(() => {
@@ -528,6 +597,8 @@ const Canvas: React.FC = () => {
           hasSelection={!!selectedShape}
           selectedColor={selectedColor}
           setSelectedColor={setSelectedColor}
+          smoothSelected={smoothSelected}
+          canSmooth={selectedShapeProps?.type === 'path' && !selectedShapeProps?.smoothed}
         />
         <div
           id='CanvasContainer'
