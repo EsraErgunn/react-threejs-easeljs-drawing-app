@@ -20,8 +20,13 @@ declare module '@createjs/easeljs' {
     offset: { x: number; y: number }
     id: number
     graphics: Graphics
+    shadow: Shadow | null
     constructor()
     on(event: string, handler: (this: Shape, evt: { stageX: number; stageY: number }) => void): void
+  }
+
+  export class Shadow {
+    constructor(color: string, offsetX: number, offsetY: number, blur: number)
   }
 
   export class Graphics {
@@ -32,6 +37,7 @@ declare module '@createjs/easeljs' {
     drawCircle(x: number, y: number, radius: number): Graphics
     moveTo(x: number, y: number): Graphics
     lineTo(x: number, y: number): Graphics
+    curveTo(cpx: number, cpy: number, x: number, y: number): Graphics
     clear(): Graphics
   }
 

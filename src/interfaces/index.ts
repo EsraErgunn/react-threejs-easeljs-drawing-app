@@ -17,6 +17,7 @@ export interface Shape {
   graphics?: any
   instance?: any
   thickness?: number
+  smoothed?: boolean
 }
 
 export interface SidebarProps {
@@ -33,4 +34,6 @@ export interface SidebarProps {
   hasSelection: boolean
   selectedColor: string | null
   setSelectedColor: (color: string | null) => void
+  smoothSelected: () => void
+  canSmooth: boolean
 }
