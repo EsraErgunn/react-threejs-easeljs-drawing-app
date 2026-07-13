@@ -21,8 +21,8 @@ export interface Shape {
 }
 
 export interface SidebarProps {
-  clearShapes: () => void
-  createShape: (props: Shape) => void
+  clearShapes: (options?: { broadcast?: boolean }) => void
+  createShape: (props: Shape, options?: { broadcast?: boolean }) => void
   setShapeType: (type: string) => void
   shapes: Shape[]
   shapeType: string
